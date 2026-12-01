@@ -492,6 +492,24 @@ async function carregarProdutos() {
     }
 }
 
+// Ordem de exibição dos combustíveis (por nome): etanol comum, gasolina comum,
+// gasolina aditivada, diesel. Premium (sem promoção) e o que não casar vão para o fim.
+function ordemCombustivel(p) {
+    const n = (p.nome || '').toLowerCase();
+    if (n.includes('premium')) return 9;
+    if (n.includes('etanol')) return 1;
+    if (n.includes('gasolina') && n.includes('aditivada')) return 3;
+    if (n.includes('gasolina')) return 2;
+    if (n.includes('diesel')) return 4;
+    return 9;
+}
+
+// Bebida alcoólica (pelo nome do produto): pede confirmação de maioridade
+function ehBebidaAlcoolica(produto) {
+    const n = ((produto && produto.nome) || '').toLowerCase();
+    return /cerveja|chopp|chope|vinho|vodka|whisky|uísque|uisque|cachaça|cachaca|\bgin\b|\brum\b|espumante|champagne|licor|aguardente|destilado|skol|brahma|antarctica|heineken|budweiser|stella|amstel|itaipava|eisenbahn|corona/.test(n);
+}
+
 function renderizarProdutos() {
     const container = document.getElementById('produtos-lista');
 
@@ -503,22 +521,24 @@ function renderizarProdutos() {
     let html = '';
 
     // Agrupa por tipo
-    const combustiveis = produtosDisponiveis.filter(p => p.tipo === 'combustivel');
+    const combustiveis = produtosDisponiveis
+        .filter(p => p.tipo === 'combustivel')
+        .sort((a, b) => ordemCombustivel(a) - ordemCombustivel(b));
     const oleos = produtosDisponiveis.filter(p => p.tipo === 'oleo');
 
-    // Combustíveis
-    if (combustiveis.length) {
-        html += '<div style="margin-bottom: 20px;"><h4 style="color: #666; font-size: 12px; text-transform: uppercase; margin-bottom: 10px;">⛽ Combustíveis</h4>';
-        combustiveis.forEach(p => {
+    // Produtos diversos em promoção (óleo e outros) primeiro: ficam no topo para serem vistos
+    if (oleos.length) {
+        html += '<div style="margin-bottom: 20px;"><h4 style="color: #666; font-size: 12px; text-transform: uppercase; margin-bottom: 10px;">🎁 Produtos diversos em promoção</h4>';
+        oleos.forEach(p => {
             html += criarProdutoHTML(p);
         });
         html += '</div>';
     }
 
-    // Óleos
-    if (oleos.length) {
-        html += '<div><h4 style="color: #666; font-size: 12px; text-transform: uppercase; margin-bottom: 10px;">🛢️ Óleos</h4>';
-        oleos.forEach(p => {
+    // Combustíveis: etanol comum, gasolina comum, gasolina aditivada, diesel
+    if (combustiveis.length) {
+        html += '<div><h4 style="color: #666; font-size: 12px; text-transform: uppercase; margin-bottom: 10px;">⛽ Combustíveis</h4>';
+        combustiveis.forEach(p => {
             html += criarProdutoHTML(p);
         });
         html += '</div>';
@@ -538,7 +558,7 @@ function criarProdutoHTML(produto) {
     return `
         <div class="produto-item">
             <div class="produto-info">
-                <div class="produto-nome">${produto.icone} ${produto.nome}</div>
+                <div class="produto-nome">${produto.icone} ${produto.nome}${ehBebidaAlcoolica(produto) ? ' <span style="font-size:11px;color:#c0392b;font-weight:700;">🔞 +18</span>' : ''}</div>
                 <div class="produto-tipo">${produto.tipo}</div>
             </div>
             <div class="produto-preco">
@@ -876,6 +896,20 @@ async function gerarCupomProduto(produtoId, botao, confirmarTroca) {
     try {
         console.log('[cupom] clique no produto', produtoId);
         produtoSelecionado = produtosDisponiveis.find(p => p.id == produtoId) || null;
+
+        // Bebida alcoólica: só gera o cupom se o motorista confirmar que é maior de 18 anos
+        if (!confirmarTroca && ehBebidaAlcoolica(produtoSelecionado)) {
+            const maior = window.confirm(
+                '🔞 Este produto é bebida alcoólica.\n\n' +
+                'A venda é proibida para menores de 18 anos.\n' +
+                'Você confirma que tem 18 anos ou mais?\n\n' +
+                'Na retirada, será pedido um documento com foto.'
+            );
+            if (!maior) {
+                mostrarAviso('Cupom não gerado: produto só para maiores de 18 anos.');
+                return;
+            }
+        }
 
         if (botao) {
             botao.disabled = true;
