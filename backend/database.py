@@ -660,6 +660,53 @@ def _migrar_historico_para_caj(cursor, pg):
     print(f"🔧 Migração de dados: histórico passou para CAJ ({detalhe})")
 
 
+MIGRACAO_CAIXA_CERVEJA = 'produto_caixa_cerveja_2026_12_01'
+
+
+def _criar_produto_caixa_cerveja(cursor, pg):
+    """
+    Cria o produto "Caixa de Cerveja 12 un" (R$ 120,00, desconto de R$ 60,00 por
+    caixa) no grupo "Produtos diversos em promoção" — que, internamente, é o
+    tipo 'oleo'. Pedido do Edmundo em 01/12/2026, como isca de venda.
+
+    Roda UMA vez (a linha em migracoes_dados é a trava): se o Master renomear o
+    produto para a marca da vez ("Skol", "Original"...) ou desativá-lo, ele não
+    é recriado no próximo deploy. O id é o próximo livre, então não colide com
+    produtos que já existam em produção.
+
+    limite_litros = 1: o cupom vale para UMA caixa (o campo se chama "litros",
+    mas é a quantidade máxima do cupom). Preço de custo fica em 0 de propósito:
+    com custo zero a trava de margem não age — o Master deve preencher o custo
+    em Preços e Descontos.
+    """
+    agora_txt = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    if pg:
+        cursor.execute('''
+            INSERT INTO migracoes_dados (nome, executada_em, detalhe)
+            VALUES (?, ?, 'em andamento')
+            ON CONFLICT (nome) DO NOTHING
+        ''', (MIGRACAO_CAIXA_CERVEJA, agora_txt))
+    else:
+        cursor.execute('''
+            INSERT OR IGNORE INTO migracoes_dados (nome, executada_em, detalhe)
+            VALUES (?, ?, 'em andamento')
+        ''', (MIGRACAO_CAIXA_CERVEJA, agora_txt))
+    if cursor.rowcount != 1:
+        return   # já rodou antes (ou outro processo está rodando agora)
+
+    cursor.execute('''
+        INSERT INTO produtos
+        (id, nome, tipo, preco_atual, unidade, icone, preco_custo,
+         desconto_valor, desconto_tipo, limite_litros)
+        SELECT COALESCE(MAX(id), 0) + 1, 'Caixa de Cerveja 12 un', 'oleo',
+               120.00, 'cx', '🍺', 0, 60.00, 'fixo', 1
+        FROM produtos
+    ''')
+    cursor.execute('UPDATE migracoes_dados SET detalhe = ? WHERE nome = ?',
+                   ('produto criado: Caixa de Cerveja 12 un', MIGRACAO_CAIXA_CERVEJA))
+    print("🔧 Migração de dados: criado o produto Caixa de Cerveja 12 un")
+
+
 def init_db():
     """Cria as tabelas e aplica migrações. Seguro rodar várias vezes."""
     pg = USANDO_POSTGRES
@@ -727,6 +774,7 @@ def init_db():
                 print(f"🔧 Migração: coluna {tabela}.{nome} adicionada")
 
     _migrar_historico_para_caj(cursor, pg)
+    _criar_produto_caixa_cerveja(cursor, pg)
 
     conn.commit()
     conn.close()
